@@ -162,3 +162,8 @@ body:has(#v-calendario:not([hidden])) .foot{display:none}
   .ev span{display:none}
 }
 @media(prefers-reduced-motion:reduce){.cal-body.swap{animation:none}}
+
+/* Botón "Editar proyecto" del bloque Proyecto Actual: solo lo ve el Admin */
+.cs-edit{display:none;width:100%;margin-top:12px;font:inherit;font-size:.82rem;color:var(--y);background:rgba(247,180,30,.1);border:1px dashed rgba(247,180,30,.5);border-radius:10px;padding:.55rem .8rem;cursor:pointer;transition:background .2s}
+#v-calendario.admin .cs-edit{display:block}
+.cs-edit:hover,.cs-edit:focus-visible{background:rgba(247,180,30,.22);outline:none}

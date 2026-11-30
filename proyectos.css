@@ -220,3 +220,12 @@ html{scrollbar-color:var(--sb) #0b0b0d}
 .mn-err{margin:0;color:#ff8a8a;font-size:.85rem;min-height:1.1em}
 .mn-toast{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);z-index:9996;padding:.7rem 1.1rem;border-radius:12px;font-size:.9rem;max-width:90vw;box-shadow:0 6px 24px rgba(0,0,0,.5)}
 .mn-toast.ok{background:#17301d;color:#b8f0c4;border:1px solid #2f7a45}.mn-toast.bad{background:#341616;color:#ffb0b0;border:1px solid #a33}.mn-toast[hidden]{display:none}
+
+/* ===== Pantallas estrechas (teléfono): los bloques se apilan en orden de lectura y nunca se encimen =====
+ * (proyectos.js pone la clase .flow cuando el ancho es ≤ 700px y no se está editando; el orden lo da `order` en cada bloque) */
+.pj-doc.flow{display:flex;flex-direction:column;gap:.9rem;height:auto!important}
+.pj-doc.flow .pb{position:static;left:auto;top:auto;width:100%!important}
+.pj-doc.flow .pb-i{width:var(--iw,100%)!important;align-self:center}
+.pj-doc.flow .pb h2.mh1{font-size:1.45rem}
+.pj-doc.flow .pb h3.mh2{font-size:1.2rem}
+.pj-doc.flow .pb pre{max-width:100%}

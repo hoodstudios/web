@@ -219,12 +219,16 @@ function showPane(p) {
   host.innerHTML = `<div class="pj-pane"><div class="pj-doc${editing ? " ed" : ""}" id="pj-doc"></div></div>`;
   docEl = $("#pj-doc"); docEl.setAttribute("aria-labelledby", "pjt" + tabK);
   t.b.forEach(b => docEl.append(mkBlock(b)));
+  flowOrder(t.b).forEach((bi, rank) => { docEl.children[bi].style.order = rank; });
   ro = new ResizeObserver(fit); ro.observe(docEl); [...docEl.children].forEach(c => ro.observe(c));
   fit();
   if (editing) { docEl.addEventListener("pointerdown", e => { if (e.target === docEl) select(null); }); toolbar(p); }
 }
 function fit() {
-  if (!docEl) return; let h = 0; [...docEl.children].forEach(c => { h = Math.max(h, c.offsetTop + c.offsetHeight); });
+  if (!docEl) return;
+  const flow = !editing && FLOW.matches; docEl.classList.toggle("flow", flow);
+  if (flow) { docEl.style.height = ""; return; }                    // apilado: la altura la da el propio contenido
+  let h = 0; [...docEl.children].forEach(c => { h = Math.max(h, c.offsetTop + c.offsetHeight); });
   docEl.style.height = Math.max(editing ? 300 : 90, h + (editing ? 60 : 24)) + "px";
 }
 function close() {
@@ -252,7 +256,16 @@ function mkBlock(b) {
   }
   return el;
 }
-const place = (el, b) => { el.style.left = b.x + "%"; el.style.top = b.y + "px"; el.style.width = b.w + "%"; };
+const place = (el, b) => { el.style.left = b.x + "%"; el.style.top = b.y + "px"; el.style.width = b.w + "%"; el.style.setProperty("--iw", clamp(Math.round(b.w * 1.6), 45, 100) + "%"); };
+/* En pantallas estrechas (teléfono) los bloques dejan de ir en posición libre y se apilan en orden de lectura:
+ * de arriba abajo y, si están casi a la misma altura, de izquierda a derecha. Así nada se encima, pongas lo que pongas y donde lo pongas. */
+const FLOW = matchMedia("(max-width:700px)");
+function flowOrder(bl) {
+  const idx = bl.map((_, i) => i).sort((a, c) => bl[a].y - bl[c].y), out = []; let row = [], y0 = -1e9;
+  const flush = () => { row.sort((a, c) => bl[a].x - bl[c].x); out.push(...row); row = []; };
+  for (const i of idx) { if (bl[i].y - y0 > 24) { flush(); y0 = bl[i].y; } row.push(i); }
+  flush(); return out;
+}
 function paint(el) {
   const b = el._b;
   if (b.k === "t") el.innerHTML = `<div class="md">${md(b.md) || '<p class="muted">(texto vacío)</p>'}</div>`;
@@ -430,13 +443,15 @@ async function reload() {
   if (id && !modal.hidden) { const p = PROYECTOS.find(x => x.id === id); if (p) drawWindow(p); else { openId = null; sec.classList.remove("open"); modal.hidden = true; modal.innerHTML = ""; } }
 }
 /* ---------- Botón "Proyecto activo" de la portada (se edita aparte: config/home) y color del scroll (config/theme) ---------- */
-let HOME = null;
+let HOME = null, CAL = { pick: "auto" };
+export const calPick = () => CAL.pick || "auto";                    // calendario.js lo lee: "auto" o el id del proyecto elegido
 const SB_DEF = "#f7b41e";
 const setSb = c => document.documentElement.style.setProperty("--sb", HEX.test(c) ? c : SB_DEF);
 async function loadHome() {
   const h = H(); if (!h) return;
   try { const s = await h.fb.getDoc(h.fb.doc(h.db, "config", "home")); HOME = s.exists() ? s.data() : null; } catch (e) { HOME = null; }
   try { const s = await h.fb.getDoc(h.fb.doc(h.db, "config", "theme")); if (s.exists()) setSb(s.data().sb); } catch (e) {}
+  try { const s = await h.fb.getDoc(h.fb.doc(h.db, "config", "calendar")); CAL = s.exists() && typeof s.data().pick === "string" ? { pick: s.data().pick } : { pick: "auto" }; } catch (e) { CAL = { pick: "auto" }; }
 }
 async function homeBtn() {
   const a = document.querySelector("a.btn.proj"); if (!a) return;
@@ -507,13 +522,16 @@ function updBar() {
     else if (a === "del" && p2 && confirm(`¿Eliminar el proyecto "${p2.name}" para siempre?`)) { try { const h = H(); await h.fb.deleteDoc(h.fb.doc(h.db, "projects", p2.id)); } catch (e) { alert("No se pudo eliminar."); return; } const k = Math.max(0, cur() - 1); PROYECTOS.splice(cur(), 1); build(); target = pos = Math.min(k, Math.max(0, N - 1)); layout(); sync(); publish(); homeBtn(); }
   });
 }
+async function ensureRemote() {                                    // primera vez: importar los proyectos de ejemplo para poder editarlos
+  if (remote) return true;
+  if (!H()) return false;
+  if (!confirm("Para editar, voy a guardar tus proyectos actuales (HardHood, Zombies Survival…) en la base de datos. ¿Continuar?")) return false;
+  try { for (let i = 0; i < PROYECTOS.length; i++) await writeProject(PROYECTOS[i], i); remote = true; return true; }
+  catch (e) { console.warn(e); alert("No se pudo importar (" + (e.code || e.message) + "). Publica las reglas nuevas de Firestore."); return false; }
+}
 async function setEditing(on) {
   if (on) {
-    const h = H(); if (!h) return;
-    if (!remote) {                                                    // primera vez: importar los proyectos de ejemplo para poder editarlos
-      if (!confirm("Para editar, voy a guardar tus proyectos actuales (HardHood, Zombies Survival…) en la base de datos. ¿Continuar?")) return;
-      try { for (let i = 0; i < PROYECTOS.length; i++) await writeProject(PROYECTOS[i], i); remote = true; } catch (e) { console.warn(e); alert("No se pudo importar (" + (e.code || e.message) + "). Publica las reglas nuevas de Firestore."); return; }
-    }
+    if (!H() || !(await ensureRemote())) return;
   } else if (dirty && !confirm("Tienes cambios sin guardar. ¿Salir del editor y descartarlos?")) return;
   if (!on) { dirty = false; if (openId) close(); }
   editing = on; sec.classList.toggle("editing", on); eb.hidden = !on; tg.textContent = on ? "✓ Salir del editor" : "✎ Modo editor";
@@ -560,6 +578,53 @@ function editProject(p) {
     if (openId === q.id) drawWindow(q);
   };
   w.querySelector("input[name=name]").focus();
+}
+
+/* ---------- Bloque "Proyecto Actual" del calendario: se edita desde el propio calendario (solo Admin) ---------- */
+export async function editCalBlock(current) {
+  if (!isAdmin() || !(await ensureRemote())) return;
+  const list = PROYECTOS.filter(x => !x.soon); if (!list.length) return;
+  const w = document.createElement("div"); w.className = "pj-ask big";
+  w.innerHTML = `<form class="box"><h4>Proyecto del calendario</h4>
+    <label class="full">Proyecto a mostrar<select name="pick"><option value="auto">Automático (según las fechas)</option>${list.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></label>
+    <div class="fg">
+      <label>Nombre<input name="name" maxlength="60" required></label>
+      <label>Estado<input name="status" maxlength="80" placeholder="En desarrollo, Proyecto activo…"></label>
+      <label>Inicio<input name="start" type="date"></label>
+      <label>Fin<input name="end" type="date"></label>
+    </div>
+    <div class="cv"><div class="pv" id="pj-pv"><img alt=""></div>
+      <div class="cb"><button type="button" data-up>Subir imagen…</button><label>o ruta / URL<input name="img" placeholder="https://… o proyectos/mi-imagen.jpg"></label><small>Recomendado 16:9 (ej. 1280×720).</small></div></div>
+    <small>Nombre, estado, fechas e imagen son los del proyecto: también cambian en la sección Proyectos.</small>
+    <p class="er" id="pj-er" role="alert"></p>
+    <div class="bt"><button type="button" data-x>Cancelar</button><button class="go" type="submit">Guardar</button></div></form>`;
+  document.body.append(w); const f = w.querySelector("form"), pv = w.querySelector("#pj-pv img"), er = w.querySelector("#pj-er"), g = n => f.elements[n];
+  let tp = null, ref = "";
+  const showPv = async () => { pv.src = await srcOf(ref) || ""; };
+  const load = id => {                                              // rellena el formulario con el proyecto elegido ("auto" = el que se ve ahora)
+    tp = id === "auto" ? (list.find(x => current && x.id === current.id) || list[0]) : list.find(x => x.id === id) || list[0];
+    g("name").value = tp.name; g("status").value = tp.status; g("start").value = tp.start; g("end").value = tp.end;
+    ref = tp.imgRef || ""; g("img").value = ref.startsWith("m:") ? "" : ref; er.textContent = ""; showPv();
+  };
+  g("pick").value = list.some(x => x.id === CAL.pick) ? CAL.pick : "auto"; load(g("pick").value);
+  g("pick").onchange = () => load(g("pick").value);
+  g("img").oninput = () => { ref = g("img").value.trim(); showPv(); };
+  w.querySelector("[data-up]").onclick = async () => { const r = await pickImage({ max: 1600 }); if (r) { ref = r; g("img").value = ""; showPv(); } };
+  const done = () => w.remove();
+  w.querySelector("[data-x]").onclick = done; w.addEventListener("pointerdown", e => { if (e.target === w) done(); }); w.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") done(); });
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const start = g("start").value, end = g("end").value;
+    if (start && end && end < start) { er.textContent = "La fecha de fin no puede ser anterior a la de inicio."; return; }
+    if (ref && !/^(m:|https?:\/\/|proyectos\/|galeria\/|img\/)/i.test(ref)) { er.textContent = "La imagen debe ser una subida, una URL https o una ruta del sitio."; return; }
+    const upd = { name: g("name").value.trim() || tp.name, status: g("status").value.trim(), start, end, imgRef: ref }, pick = g("pick").value;
+    const q = { ...tp, ...upd }; q.img = await srcOf(ref) || "proyectos/proximamente.jpg";
+    try { await writeProject(q, PROYECTOS.indexOf(tp)); const h = H(); await h.fb.setDoc(h.fb.doc(h.db, "config", "calendar"), { pick }); }
+    catch (e2) { console.warn(e2); er.textContent = "No se pudo guardar (" + (e2.code || e2.message) + "). ¿Publicaste las reglas?"; return; }
+    Object.assign(tp, upd, { img: q.img }); CAL = { pick };
+    const keep = Math.round(target); done(); build(); target = pos = clamp(keep, 0, Math.max(0, N - 1)); layout(); sync(); publish(); homeBtn();
+  };
+  g("name").focus();
 }
 
 /* ---------- Teclado y rueda ---------- */
@@ -611,6 +676,8 @@ let wired = false;
 async function wire() {
   if (wired || !H()) return; wired = true;
   H().auth.onAuthStateChanged(authSync); authSync();
-  await Promise.all([loadRemote(), loadHome()]); const keep = Math.round(target); build(); target = pos = clamp(keep, 0, Math.max(0, N - 1)); layout(); sync(); publish(); homeBtn(); applyHash();
+  await Promise.all([loadRemote(), loadHome()]); const keep = Math.round(target); build(); target = pos = clamp(keep, 0, Math.max(0, N - 1)); layout(); sync(); publish(); homeBtn();
+  if (openId && !modal.hidden && !editing) { const p = projOpen(); if (p) drawWindow(p); }   // enlace directo: la ventana se abrió con los datos de respaldo, ahora se dibuja con los reales
+  applyHash();
 }
 wire(); addEventListener("hood-ready", wire);

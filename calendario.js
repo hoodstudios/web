@@ -16,7 +16,7 @@
 import { getApps, getApp, initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, collection, getDocs, doc, addDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { PROYECTOS } from "./proyectos.js";
+import { PROYECTOS, calPick, editCalBlock } from "./proyectos.js?v=2";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCStG20rFbespxXq39zbGCbIERhWmWWRtQ",
@@ -190,21 +190,26 @@ function renderLeft() {
 
 /* ---------- Bloque "Proyecto Actual" + fondo difuminado ---------- */
 function proyectoCercano() {
-  const t = todayKey(), con = PROYECTOS.filter(p => p.start && p.end && !p.soon);
+  const t = todayKey(), con = PROYECTOS.filter(p => p.start && p.end && !p.soon), pick = calPick();
+  if (pick !== "auto") { const f = PROYECTOS.find(p => p.id === pick && !p.soon); if (f) return { p: f, actual: !(f.start && f.start > t) }; }   // el Admin eligió un proyecto concreto
   const actual = con.filter(p => p.start <= t && t <= p.end).sort((a, b) => a.end.localeCompare(b.end))[0];
   if (actual) return { p: actual, actual: true };
   const prox = con.filter(p => p.start > t).sort((a, b) => a.start.localeCompare(b.start))[0];
   if (prox) return { p: prox, actual: false };
   const any = PROYECTOS.find(p => !p.soon); return any ? { p: any, actual: true } : null;
 }
+let shown = null;                                                 // proyecto que se ve ahora en el bloque (lo usa el botón Editar)
+const fd = k => k ? F.fecha.format(parse(k)) : "—";
 function renderRight() {
-  const r = proyectoCercano(), tt = $("#mod-proj-t");
+  const r = proyectoCercano(), tt = $("#mod-proj-t"); shown = r ? r.p : null;
   if (!r) { tt.textContent = "Proyecto Actual"; rightIn.innerHTML = `<p class="cs-empty">Todavía no hay proyectos.</p>`; bgEl.style.backgroundImage = ""; return; }
   const { p } = r; tt.textContent = r.actual ? "Proyecto Actual" : "Proyecto Próximo";
   rightIn.innerHTML = `<a class="cs-proj" href="#proyectos/${encodeURIComponent(p.id)}" style="--acc:${esc(p.acc)}" aria-label="Abrir ${esc(p.name)} en Proyectos"><img src="${esc(p.img)}" alt="" draggable="false"><span class="lbl"><b class="nm">${esc(p.name)}</b><span class="st">${esc(p.status)}</span></span></a>
-    <dl class="cs-dates"><div><dt>Inicio</dt><dd>${esc(F.fecha.format(parse(p.start)))}</dd></div><div><dt>Fin</dt><dd>${esc(F.fecha.format(parse(p.end)))}</dd></div></dl>`;
+    <dl class="cs-dates"><div><dt>Inicio</dt><dd>${esc(fd(p.start))}</dd></div><div><dt>Fin</dt><dd>${esc(fd(p.end))}</dd></div></dl>
+    <button type="button" class="cs-edit" data-edproj>✎ Editar proyecto</button>`;
   bgEl.style.backgroundImage = `url("${p.img}")`;
 }
+rightIn.addEventListener("click", e => { if (isAdmin && e.target.closest("[data-edproj]")) editCalBlock(shown); });   // botón solo visible para el Admin (ver calendario.css)
 document.querySelectorAll(".mod-h").forEach(b => b.onclick = () => { const m = b.parentElement, c = m.classList.toggle("closed"); b.setAttribute("aria-expanded", !c); });   // bloques retraíbles
 
 /* ---------- Carga de eventos ---------- */
@@ -293,7 +298,7 @@ const errMsg = err => err && err.code === "permission-denied" ? "Firestore recha
 addEventListener("keydown", e => {
   if (sec.hidden) return;
   if (e.key === "Escape" && !edHost.hidden) { closeEditor(); return; }
-  if (!edHost.hidden || (document.getElementById("modal") || {}).hidden === false || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (!edHost.hidden || document.querySelector(".pj-ask") || (document.getElementById("modal") || {}).hidden === false || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); } else if (e.key === "ArrowRight") { e.preventDefault(); go(1); }
 });
 
